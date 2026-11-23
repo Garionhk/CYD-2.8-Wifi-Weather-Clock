@@ -164,6 +164,13 @@ void settings_begin() {
   // Opened read-write even though nothing is written: opening a namespace that
   // does not exist yet read-only logs an NVS error on every first boot.
   prefs.begin(NVS_NS, false);
+
+  // Read before the guard, not inside it. Which panel is fitted is not a user
+  // preference that only means something once the device is configured -- it
+  // is what makes the device configurable at all, and the boot gesture writes
+  // it on hardware that has never been provisioned. See settings.h.
+  g_settings.panel = prefs.getUShort("panel", g_settings.panel);
+
   if (prefs.getBool("ok", false)) {
     g_settings.wifiSsid  = prefs.getString("ssid",  g_settings.wifiSsid);
     g_settings.wifiPass  = prefs.getString("pass",  g_settings.wifiPass);
@@ -171,6 +178,24 @@ void settings_begin() {
     g_settings.longitude = prefs.getFloat ("lon",   g_settings.longitude);
     g_settings.tz        = prefs.getString("tz",    g_settings.tz);
     g_settings.units     = prefs.getUChar ("units", g_settings.units);
+    g_settings.lang      = prefs.getUChar ("lang",  g_settings.lang);
+    // Absent on a device provisioned before this setting existed, and
+    // getBool then hands back CYD_TFT_INVERT -- exactly the behaviour that
+    // firmware had. An upgrade cannot turn a working panel inside out.
+    g_settings.invert    = prefs.getBool  ("invert", g_settings.invert);
+
+    // Absent on every device provisioned before brightness was a setting, and
+    // the defaults are the old always-on behaviour -- so an upgrade cannot
+    // surprise somebody by dimming a clock that never dimmed before.
+    g_settings.briMode   = prefs.getUChar ("briMode",  g_settings.briMode);
+    g_settings.briDay    = prefs.getUChar ("briDay",   g_settings.briDay);
+    g_settings.briNight  = prefs.getUChar ("briNight", g_settings.briNight);
+    g_settings.briDim    = prefs.getUChar ("briDim",   g_settings.briDim);
+    g_settings.dimOn     = prefs.getBool  ("dimOn",    g_settings.dimOn);
+    g_settings.dimStart  = prefs.getUShort("dimStart", g_settings.dimStart);
+    g_settings.dimEnd    = prefs.getUShort("dimEnd",   g_settings.dimEnd);
+    g_settings.ldrDark   = prefs.getUShort("ldrDark",  g_settings.ldrDark);
+    g_settings.ldrBright = prefs.getUShort("ldrBrite", g_settings.ldrBright);
 
     // No migration needed for devices provisioned before the bus scene existed:
     // the key simply isn't there, getString returns the default "", and
@@ -189,18 +214,39 @@ void settings_begin() {
   // The SSID is printed because a router broadcasts it anyway and "connected to
   // the wrong network" is otherwise painful to diagnose. The password never is:
   // serial logs end up pasted into issue reports.
-  Serial.printf("settings: %s  ssid \"%s\"  %.4f,%.4f  tz %s  %s\n",
+  Serial.printf("settings: %s  ssid \"%s\"  %.4f,%.4f  tz %s  %s  %s  invert %s\n",
                 g_settings.provisioned ? "loaded" : "UNPROVISIONED (defaults)",
                 g_settings.wifiSsid.c_str(),
                 g_settings.latitude, g_settings.longitude,
                 g_settings.tz.c_str(),
-                g_settings.units == UNITS_IMPERIAL ? "imperial" : "metric");
+                g_settings.units == UNITS_IMPERIAL ? "imperial" : "metric",
+                g_settings.lang == LANG_ZH ? "zh" : "en",
+                g_settings.invert ? "on" : "off");
+  Serial.printf("settings: brightness %s day %u%% night %u%%  dim %s %02u:%02u-%02u:%02u %u%%"
+                "  ldr dark %u bright %u\n",
+                g_settings.briMode == BRI_AUTO ? "auto" : "fixed",
+                g_settings.briDay, g_settings.briNight,
+                g_settings.dimOn ? "on" : "off",
+                g_settings.dimStart / 60, g_settings.dimStart % 60,
+                g_settings.dimEnd   / 60, g_settings.dimEnd   % 60,
+                g_settings.briDim, g_settings.ldrDark, g_settings.ldrBright);
+  Serial.printf("settings: panel %u%s\n", g_settings.panel,
+                g_settings.panel == CYD_PANEL_DRIVER ? " (as built)"
+                                                     : " (runtime patch)");
 
   for (int i = 0; i < BUS_SLOTS; i++)
     Serial.printf("settings: bus%d %s\n", i, busStop_describe(g_settings.buses[i]).c_str());
 
   Serial.printf("settings: scenes on %s  dwell %s\n",
                 scenesPackOn().c_str(), scenesPackDwell().c_str());
+}
+
+bool settings_savePanel() {
+  prefs.begin(NVS_NS, false);
+  prefs.putUShort("panel", g_settings.panel);
+  prefs.end();
+  Serial.printf("settings: panel %u saved to NVS\n", g_settings.panel);
+  return true;
 }
 
 bool settings_save() {
@@ -211,6 +257,18 @@ bool settings_save() {
   prefs.putFloat ("lon",   g_settings.longitude);
   prefs.putString("tz",    g_settings.tz);
   prefs.putUChar ("units", g_settings.units);
+  prefs.putUChar ("lang",  g_settings.lang);
+  prefs.putBool  ("invert", g_settings.invert);
+  prefs.putUShort("panel",  g_settings.panel);
+  prefs.putUChar ("briMode",  g_settings.briMode);
+  prefs.putUChar ("briDay",   g_settings.briDay);
+  prefs.putUChar ("briNight", g_settings.briNight);
+  prefs.putUChar ("briDim",   g_settings.briDim);
+  prefs.putBool  ("dimOn",    g_settings.dimOn);
+  prefs.putUShort("dimStart", g_settings.dimStart);
+  prefs.putUShort("dimEnd",   g_settings.dimEnd);
+  prefs.putUShort("ldrDark",  g_settings.ldrDark);
+  prefs.putUShort("ldrBrite", g_settings.ldrBright);
   for (int i = 0; i < BUS_SLOTS; i++) {
     char key[8];
     snprintf(key, sizeof(key), "bus%d", i);

@@ -2,6 +2,188 @@
 
 ## Unreleased
 
+## v2.4.0 — one build for both 2.8" panels, and a brightness control — 2026-11-23
+
+Boards sold as ESP32-2432S028R carry either an **ILI9341** or an **ST7789**
+behind identical glass, silkscreen and pin map, and the wrong driver shows
+nothing at all. Until now this firmware only drove the ILI9341. One `.bin` now
+drives both, and the owner picks which without rebuilding.
+
+Flashing `cyd-clock-weather-v2.4.0-4mb.bin` at `0x0` is a **factory reset** — it
+erases stored settings and touch calibration along with everything else. To
+update an existing device and keep them, upload the application only with
+`./tools/flash.sh app`. See `flash.md`.
+
+### Added
+
+- **Panel controller setting: ST7789 or ILI9341.** The build is compiled for
+  one controller (ST7789 by default — `CYD_BOARD_2432S028R_ST7789` in
+  `config/board.h`); if the stored setting names the other one, `panel.cpp`
+  re-initialises the panel with that controller's init sequence and fixes up the
+  rotation byte. The two drivers differ in nothing else TFT_eSPI uses at run
+  time. Full argument in `app/panel.h`.
+  - On the **settings page** and the **setup portal**. The setup AP is an open
+    network (`CYD-Setup-…`), so it can be found and joined with a blank screen.
+  - **Blind recovery with no WiFi:** hold a finger on the panel from power-up.
+    Release at about 1 s for the setup portal as before; keep holding — the blue
+    LED starts blinking at 4 s — and at 8 s the device switches to the other
+    controller and restarts. A never-configured device lights the blue LED for
+    a few seconds at boot to say "press now".
+  - The panel choice is saved on its own, outside the "provisioned" guard, so it
+    works on a brand-new device that has never saved anything.
+- **Screen brightness.** The backlight is PWM now instead of always full on.
+  - **Fixed** level, or **Automatic** from the light sensor (GPIO34), mapped
+    between a night and a day level. The settings page shows the live sensor
+    reading so the two endpoints can be measured in place.
+  - Optional **dim window** (e.g. 22:00–07:00) that holds a fixed low level
+    regardless of the sensor.
+  - Defaults reproduce the old behaviour — fixed, 100 %, no window — so an
+    upgraded device looks exactly as it did until somebody changes it.
+
+### Changed
+
+- `config/board.h` gains `CYD_BOARD_2432S028R_ST7789` (the new default) and
+  `CYD_PANEL_DRIVER`, which the app cross-checks against TFT_eSPI's
+  `User_Setup.h` at compile time.
+- New `config/User_Setup_2432S028R_ST7789.h.template` (40 MHz SPI). Use it for
+  the default build; `User_Setup_2432S028R.h.template` is the ILI9341 one.
+
+## v2.2.1 — a display setting for the boards wired the other way — 2026-08-31
+
+Boards sold as ESP32-2432S028R do not all drive the panel with the same colour
+polarity. On one of the other ones every colour comes out as its exact
+complement — red as cyan, green as magenta, blue as yellow — and until now the
+only remedy was to edit `CYD_TFT_INVERT` in `config/board.h` and rebuild, which
+is not something you can ask of somebody who flashed a published `.bin`.
+
+It is a setting now, on the settings page and on the setup portal both.
+
+Flashing `cyd-clock-weather-v2.2.1-4mb.bin` at `0x0` is a **factory reset** — it
+erases stored settings and touch calibration along with everything else. To
+update an existing device and keep them, upload the application only with
+`./tools/flash.sh app`. See `flash.md`.
+
+### Added
+
+- **A display colour setting: Normal, or "My colours are inverted".** Boards
+  sold as ESP32-2432S028R do not all drive the panel with the same inversion
+  polarity — same chip, same silkscreen, same pin map, opposite controller. On
+  one of the other ones every colour came out as its exact complement
+  (red→cyan, green→magenta, blue→yellow), and the only remedy was to edit
+  `CYD_TFT_INVERT` in `config/board.h` and rebuild, which is not something you
+  can ask of somebody who flashed a published `.bin`.
+  - `CYD_TFT_INVERT` remains the default, so a board that was already correct is
+    unaffected and upgrading cannot turn a working panel inside out. A device
+    provisioned before this setting existed has no stored value, and the default
+    is what it gets.
+  - The toggle is in the **setup portal** as well as the settings page. It has
+    to be: someone holding the other panel has wrong colours on the first screen
+    they ever see, before the device has joined any network.
+  - The options name what the user is looking at rather than what the register
+    does. "Inversion on/off" is unanswerable for somebody who does not know how
+    their board is wired; "my colours are inverted" is not.
+
+### Changed
+
+- **`settings_begin()` now runs before `tft.init()`.** Colour inversion is a
+  setting, and it has to be known before the first pixel — including the pixels
+  of the touch calibration wizard, which on a new device runs before anything
+  else. Nothing in `settings_begin()` touches the display. A side effect is that
+  boot-time calibration is now drawn in the saved language rather than always in
+  English.
+- Restored the executable bit on `tools/build_all.sh`, `tools/flash.sh` and
+  `tools/sync_shared.sh`. All three are documented as `./tools/...` and none of
+  them would run from a fresh clone.
+
+### Upgrading
+
+Nothing to do, and nothing to decide. `CYD_TFT_INVERT` is still the default, a
+device provisioned before this release has no stored value to read, and the
+default is what it gets — so a panel that was correct on v2.2.0 is untouched.
+
+If yours is one of the boards that was never usable, this is the release that
+fixes it: settings page → **Display colours** → *My colours are inverted*.
+
+
+## v2.2.0 — English or 繁體中文, and text that stopped being jagged — 2026-08-24
+
+Adds a language setting that covers every surface the device has — all five
+screens, the status strip, the boot messages, the setup portal, the touch
+wizard and the settings page itself — and replaces the built-in bitmap fonts
+with antialiased ones everywhere Latin is drawn. The clock keeps its
+seven-segment face, now with smooth edges.
+
+Chinese stays 1-bit, deliberately. An antialiased version was built and
+withdrawn the same day: it would have made Chinese the only thing on the panel
+rendered through a blit path of our own, for glyphs that are bitmap art either
+way. `docs/decisions.md` has the reasoning, including the byte-order trap that
+made it visibly wrong on the panel.
+
+Flashing `cyd-clock-weather-v2.2.0-4mb.bin` at `0x0` is a **factory reset** —
+it erases stored settings and touch calibration along with everything else. To
+update an existing device and keep them, upload the application only with
+`./tools/flash.sh app`. See `flash.md`.
+
+### Added
+
+- **A language setting: English or 繁體中文.** A radio pair on the settings page,
+  stored in NVS beside Units; the device restarts into it like every other
+  setting. It covers the whole panel — all five scenes, the status strip, the
+  boot messages, the setup portal and the touch calibration wizard — and the
+  settings page itself, including the route picker.
+  - Bus stop names stay Chinese in both, because that is what is written on the
+    stop.
+  - An unprovisioned device shows English: the setup portal runs before there is
+    a stored preference to read, and the person seeing that screen has not
+    chosen one yet.
+  - The Chinese vocabulary grew from 18 baked strings to 93 (~14 KB). Anything
+    with a number in it — the date, the golden-hour countdown, "72% lit" — is
+    laid out part by part, because the two languages order the pieces
+    differently: `in 2h 05m` against `2小時05分後`.
+
+- **Every configured stop is baked on save**, not only the ones re-picked in
+  that page session. A stop added through "Manual entry" previously never got a
+  Chinese bitmap at all, and a slot whose bitmap had been lost could not be
+  recovered without drilling the whole route down again — a plain Save uploaded
+  nothing. It also refreshes a bitmap whose text was edited by hand.
+
+- **Anti-aliased text everywhere.**
+  - **Latin** now uses `.vlw` smooth fonts. `SMOOTH_FONT` had been enabled in
+    the `User_Setup` templates since the beginning and nothing had ever used it.
+    Four subsets are baked by `tools/gen_vlw.py`, which solves for the pixel
+    size that reproduces each built-in font's height rather than guessing, so
+    every existing layout constant still lands where it did.
+  - **The clock keeps its LCD look.** Font 8 was seven-segment, so the big
+    digits are baked from DSEG7 Classic Bold (SIL OFL, vendored in
+    `tools/fonts/`) rather than the proportional face used everywhere else.
+  - **Chinese is deliberately not antialiased.** It stays 1-bit, drawn by
+    `TFT_eSPI::drawBitmap` as it always has been. A 4-bpp alpha version was
+    tried and withdrawn: it would have made Chinese the only thing on the panel
+    rendered through a blit path of our own, for glyphs that are bitmap art
+    either way. See `docs/decisions.md`.
+
+### Changed
+
+- **The clock's digit sprite is allocated once at boot** instead of on every
+  scene entry. It was a 10 KB *contiguous* allocation several hundred times a
+  day, which is the fragmentation `labels.cpp` has always been written to avoid.
+- The degree sign is now a real glyph rather than two hand-drawn circles.
+- `goldenHourStatus()` returns numbers and `moonPhaseName()` returns a phase
+  enum, so `sun_moon.cpp` no longer contains any user-visible text.
+
+### Fixed
+
+- Removed `placeholder()`, dead since the last scene was implemented.
+
+### Upgrading
+
+Nothing to do. Baked stop-name bitmaps are unchanged from v2.1.0, and no setting
+is lost.
+
+If you flashed the short-lived build that stored them as 4-bpp alpha, the first
+boot converts them back byte-for-byte and removes `/l4`. Either way the bus
+scene never falls back to English on account of the upgrade.
+
 ## v2.1.0 — 下一班車, and a settings page for everything — 2026-08-10
 
 Adds a fifth scene showing the next Hong Kong bus or minibus, and moves the

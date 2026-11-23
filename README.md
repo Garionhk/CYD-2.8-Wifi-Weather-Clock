@@ -12,13 +12,22 @@ same binary works for anyone.
 **No API key.** Weather and air quality come from Open-Meteo. Sun, moon phase and
 golden hour are computed on the device, so they stay right with the network down.
 
+**English or 繁體中文**, chosen on the settings page and applied to every screen,
+the setup portal and the settings page itself. The panel has no CJK font and no
+room for one, so the Chinese is baked to 1-bit bitmaps at build time. The Latin
+*is* antialiased, from `.vlw` subsets, and the clock's digits keep their
+seven-segment face. See [docs/decisions.md](docs/decisions.md).
+
 **下一班車 / Next Bus** shows the next Hong Kong bus or minibus at up to four
 stops, in Traditional Chinese, from the government's open data (KMB/Long Win,
 Citybus and green minibus). Switch it off if you are not in Hong Kong — every
 screen is optional.
 
-**Target board: ESP32-2432S028R** — 2.8" 240×320 ILI9341, resistive touch
-(XPT2046), micro-USB *and* USB-C. The earlier 2.4" ESP32-2432S024R is still
+**Target board: ESP32-2432S028R** — 2.8" 240×320, resistive touch
+(XPT2046), micro-USB *and* USB-C. **Both panel versions are supported by one
+firmware** — ST7789 (newer boards, the default) and ILI9341 (older boards) —
+switchable on the settings page, the setup portal, or by holding a finger on
+the screen for 8 s from power-up. The earlier 2.4" ESP32-2432S024R is still
 supported by the same code via `CYD_BOARD` in `config/board.h`.
 
 [CHANGELOG.md](CHANGELOG.md) is what shipped, [docs/decisions.md](docs/decisions.md)
@@ -33,7 +42,7 @@ turned out to do.
 **1. Install the display config** (once, and again after any TFT_eSPI update):
 
 ```bash
-cp config/User_Setup_2432S028R.h.template ~/Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
+cp config/User_Setup_2432S028R_ST7789.h.template ~/Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
 ```
 
 **2. Build and flash — there is nothing to edit first:**
@@ -113,8 +122,8 @@ the slow speed as the fallback rather than the default.
 ## Configuration
 
 **Nothing is configured at compile time.** There is no `config.h` — WiFi,
-location, timezone, units, bus stops, and which screens appear and for how long
-are set from a web page and stored in the ESP32's NVS flash, alongside the touch
+location, timezone, units, language, display colours, bus stops, and which
+screens appear and for how long are set from a web page and stored in the ESP32's NVS flash, alongside the touch
 calibration and for the same reason: re-flashing to change a setting is a poor
 repair path for something hanging on a wall.
 
@@ -236,13 +245,35 @@ Metric (°C, km/h, hPa) or imperial (°F, mph, inHg), as a pair — there is no
 per-field choice. Display only: `AppData` always stores metric and `units.h`
 converts at draw time, so switching never touches stored or fetched data.
 
+### Display colours
+
+**Normal**, or **My colours are inverted — fix them**. Pick the second one if
+red shows as cyan, green as magenta and blue as yellow.
+
+This exists because boards are not consistent. Two units with the same
+`ESP32-2432S028R` silkscreen, the same ESP32 and the same pin map can carry
+panel controllers that want opposite inversion polarity. It used to be the
+`CYD_TFT_INVERT` constant in `config/board.h`, which was fine while the only
+boards in play were the two on the author's desk and hopeless for anyone who
+flashed a published `.bin` — the fix required rebuilding the firmware.
+
+`CYD_TFT_INVERT` is still the default, so a board that was already correct is
+unaffected and an upgrade cannot turn a working panel inside out. The setting
+only overrides it.
+
+The toggle appears in the setup portal as well as the normal settings page,
+which it has to: someone with the opposite panel has wrong colours on the first
+screen they ever see, before the device has joined any network. It is applied
+once at boot, straight after `tft.init()` — inversion is a mode the controller
+holds, so the clock's digit sprite inherits it without knowing it exists.
+
 ### What is stored, and where
 
 Two NVS namespaces, plus a filesystem partition:
 
 | Where | Holds | Set by |
 |---|---|---|
-| NVS `cydcfg` | WiFi credentials, latitude/longitude, timezone, units, the four bus stops, which screens are on and their dwell times | the settings page |
+| NVS `cydcfg` | WiFi credentials, latitude/longitude, timezone, units, language, display inversion, the four bus stops, which screens are on and their dwell times | the settings page |
 | NVS `cydtouch` | touch calibration | the on-device wizard |
 | LittleFS `/l/` | the baked Chinese stop-name images | your browser, via the settings page |
 
@@ -426,7 +457,7 @@ Measured, not assumed — two of these contradict the usual advice:
 |---|---|---|
 | Backlight | GPIO 27 | **GPIO 21** |
 | Rotation (right way up) | 3 | **1** |
-| Colour inversion | `TFT_INVERSION_ON` | `TFT_INVERSION_ON` — *same*, though the 2.8" is usually documented as needing it off |
+| Colour inversion | `TFT_INVERSION_ON` | `TFT_INVERSION_ON` — *same*, though the 2.8" is usually documented as needing it off. Both are only the boot default now; see [Display colours](#display-colours) |
 | Touch | controller data line dead (hardware fault) | fully working |
 
 Everything else — TFT pins, touch pins, SD, LDR, RGB LED, speaker — is identical
@@ -465,7 +496,8 @@ PENIRQ is still read as a diagnostic; it just isn't trusted to gate reads.
 config/
   board.h                 THE pin map + board profile (2.8" and 2.4")
   pins.h                  deprecated alias for board.h
-  User_Setup_2432S028R.h.template   TFT_eSPI config for the 2.8"   <- current
+  User_Setup_2432S028R_ST7789.h.template   TFT_eSPI config for the 2.8" (ST7789 build, drives both panels)   <- current
+  User_Setup_2432S028R.h.template   TFT_eSPI config for the 2.8" (ILI9341-native build)
   User_Setup_2432S024R.h.template   TFT_eSPI config for the 2.4"
   User_Setup_2432S024R.h.backup     the exact library file that worked on the 2.4"
 tools/
@@ -473,8 +505,15 @@ tools/
   build_all.sh            compile every sketch in one command
   flash.sh                compile + upload + serial monitor for one sketch
   gen_zh_labels.py        regenerate app/zh_labels.* from a system CJK font
+  gen_vlw.py              regenerate app/ui_fonts.* -- antialiased Latin subsets
+  fonts/                  DSEG7 Classic (SIL OFL), for the clock's digits
+  preview_labels.py       contact sheet of the baked Chinese, read back from
+                          the generated bytes -- the host-side eyeball check
   test_bus_parse.sh       host-side check of the ETA timestamp parser
   test_scenes.sh          host-side check of the scene rotation helpers
+  test_vlw.py             parse app/ui_fonts.* the way TFT_eSPI does, and
+                          render a sample -- a .vlw has no magic number, so a
+                          malformed one is only visible as garbage on the panel
 app/
   app.ino                 setup/loop: display, touch, WiFi, time, scene machine
   settings.*              runtime user config (WiFi/location/TZ/units) in NVS
@@ -491,6 +530,8 @@ app/
   bus.*                   HK bus/minibus ETAs: KMB/LWB, Citybus, GMB
   labels.*                1-bit Chinese text: baked vocabulary + LittleFS store
   zh_labels.*             generated -- the baked fixed vocabulary (do not edit)
+  uitext.*                the string table, the font bank, and UiRun
+  ui_fonts.*              generated -- antialiased Latin subsets (do not edit)
   bus_js.h                the route picker + label baker, served at /bus.js
   sun_moon.*              local NOAA sun/moon math (no API)
   units.h                 metric↔imperial display conversion
@@ -541,10 +582,10 @@ from the device's web UI, so nothing user-specific is compiled in at all.
 
 ### Why huge_app
 
-With the web UI and the bus scene the app is ~1.32 MB, which does not fit the
-default scheme's 1.31 MB app slot at all. `huge_app` gives it 3 MB (41% full) by
-dropping the second OTA slot, which costs nothing here: OTA is a documented
-non-goal (plan §1).
+With the web UI, the bus scene and the baked fonts the app is ~1.43 MB, which
+does not fit the default scheme's 1.31 MB app slot at all. `huge_app` gives it
+3 MB (45% full) by dropping the second OTA slot, which costs nothing here: OTA
+is a documented non-goal (plan §1).
 
 If you build from the Arduino IDE, set **Tools → Partition Scheme → Huge APP**
 or the build will be tight and eventually won't fit.
@@ -569,8 +610,12 @@ an all-zeros document — buffer with `getString()` first.
 sketch that never calls `cydBacklightOn()` looks like a dead board.
 
 **Colours are the exact complement of what you expect** (red→cyan,
-green→magenta, blue→yellow) — that's inversion, toggle `TFT_INVERSION_ON`. If
-only red and blue swap while green stays green, that's RGB order instead.
+green→magenta, blue→yellow) — that's inversion, and you do **not** need to
+rebuild anything. Open the settings page, set **Display colours** to *My colours
+are inverted*, and save. Boards sold under the same part number ship with either
+polarity, so this is a setting rather than a build flag — see
+[Display colours](#display-colours). If only red and blue swap while green stays
+green, that's RGB order instead, which is still a `User_Setup.h` change.
 
 **Touch reads a constant 0.** Check `USE_HSPI_PORT` is defined — without it the
 display takes the bus touch needs. If it is defined and touch is still dead, the
@@ -590,7 +635,7 @@ default upload speed, not a bad image — retry at 115200. See
 [Upload speed](#upload-speed) for the command, and note it has to carry the
 partition scheme too.
 
-**The build suddenly reports ~93% flash, or won't fit.** You overrode `FQBN`
+**The build won't fit.** You overrode `FQBN`
 without keeping `PartitionScheme=huge_app`. Any override has to include it — see
 [Why huge_app](#why-huge_app).
 
