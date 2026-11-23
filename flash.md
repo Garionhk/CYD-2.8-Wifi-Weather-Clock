@@ -43,8 +43,14 @@ project's source. Skip it and the build fails, or worse, produces a board whose
 touch panel reads a constant zero.
 
 ```bash
-cp config/User_Setup_2432S028R.h.template ~/Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
+cp config/User_Setup_2432S028R_ST7789.h.template ~/Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
 ```
+
+That ST7789 build drives **both** 2.8" panels: an ILI9341 board is switched at
+run time from the settings page, the setup portal, or an 8-second touch held
+from power-up (see CHANGELOG v2.4.0). Only if you want an ILI9341-native build,
+use `User_Setup_2432S028R.h.template` and set `CYD_BOARD` to
+`CYD_BOARD_2432S028R` in `config/board.h`.
 
 Repeat this after **any** TFT_eSPI update — updating the library overwrites
 `User_Setup.h` and silently reverts you to stock settings.
@@ -87,7 +93,7 @@ chances to get an offset wrong, for no benefit.
 Rename it to something meaningful before uploading, e.g.:
 
 ```bash
-cp app/build/esp32.esp32.esp32/app.ino.merged.bin cyd-clock-weather-v2.2.1-4mb.bin
+cp app/build/esp32.esp32.esp32/app.ino.merged.bin cyd-clock-weather-v2.4.0-4mb.bin
 ```
 
 The application is about 45% of the 3 MB app partition, so there is plenty of
@@ -104,7 +110,7 @@ padded with `0xFF`, and that padding covers the NVS partition at `0x9000` and
 the LittleFS partition at `0x310000`. Writing it at `0x0` erases both.
 
 ```
-$ python3 -c "d=open('cyd-clock-weather-v2.2.1-4mb.bin','rb').read(); \
+$ python3 -c "d=open('cyd-clock-weather-v2.4.0-4mb.bin','rb').read(); \
               print(len(d), set(d[0x9000:0x9040]), set(d[0x310000:0x310040]))"
 4194304 {255} {255}
 ```
@@ -203,7 +209,7 @@ Publish a checksum alongside the binary, generated from the renamed file you are
 actually uploading:
 
 ```bash
-shasum -a 256 cyd-clock-weather-v2.2.1-4mb.bin > SHA256SUMS
+shasum -a 256 cyd-clock-weather-v2.4.0-4mb.bin > SHA256SUMS
 ```
 
 ---
@@ -256,7 +262,7 @@ esptool --port /dev/cu.usbserial-1440 erase-flash
 Then write the firmware — one file, one address:
 
 ```bash
-esptool --port /dev/cu.usbserial-1440 --baud 460800 write-flash 0x0 cyd-clock-weather-v2.2.1-4mb.bin
+esptool --port /dev/cu.usbserial-1440 --baud 460800 write-flash 0x0 cyd-clock-weather-v2.4.0-4mb.bin
 ```
 
 That is the whole job. **An ESP32 is not flashed like an ESP8266** — it needs a

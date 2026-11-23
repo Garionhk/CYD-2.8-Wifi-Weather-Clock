@@ -1,5 +1,6 @@
 #include "webconfig.h"
 #include "settings.h"
+#include "backlight.h"
 #include "labels.h"
 #include "scenes.h"
 #include "bus_js.h"
@@ -102,7 +103,19 @@ static const char PAGE_HEAD[] PROGMEM =
   ".schk{flex:1;display:flex;align-items:center;gap:8px;margin:0;color:#eee;font-size:15px}"
   ".schk input{width:auto;flex:none}"
   ".sdw{color:#888;font-size:13px;white-space:nowrap}"
-  ".sdw input{width:64px;display:inline-block;text-align:right;margin-right:3px}"
+  // vertical-align:middle rather than the default baseline: a time input is
+  // taller than a number input (the browser adds its own picker chrome), so
+  // baseline-aligning them leaves the percent box sitting a few px low.
+  ".sdw input{width:64px;display:inline-block;text-align:right;margin-right:3px;"
+  "vertical-align:middle}"
+  // A time field is not a number field: it carries HH:MM plus whatever picker
+  // the browser bolts on, and at 64px the hour was clipped. Left-aligned too --
+  // right alignment is there to line up digits against a trailing unit, and a
+  // time input has no unit.
+  ".sdw input[type=time]{width:110px;text-align:left;margin-right:2px}"
+  // Only the dim row wraps. The scene rows must not: their label is elastic and
+  // would reflow on every screen name.
+  ".drow{flex-wrap:wrap}"
   ".slot{border-top:1px solid #2a2a2a;padding-top:6px;margin-top:10px}"
   ".slot:first-of-type{border-top:0;margin-top:0}"
   ".bsum{color:#0dd;font-size:13px;margin:2px 0 6px;word-break:break-all}"
@@ -144,6 +157,35 @@ static String field(const char* name, const String& fallback) {
   return server.hasArg(name) ? server.arg(name) : fallback;
 }
 
+// Minutes since midnight <-> the "HH:MM" that <input type=time> speaks.
+static String hhmm(uint16_t mins) {
+  char b[6];
+  snprintf(b, sizeof(b), "%02u:%02u", mins / 60 % 24, mins % 60);
+  return String(b);
+}
+
+static bool parseHhmm(const String& v, uint16_t& out) {
+  if (v.length() < 4) return false;
+  const int c = v.indexOf(':');
+  if (c < 1) return false;
+  const long h = v.substring(0, c).toInt();
+  const long m = v.substring(c + 1).toInt();
+  if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+  out = (uint16_t)(h * 60 + m);
+  return true;
+}
+
+// Percentages come from number inputs, which a determined poster can put
+// anything in. Clamping rather than rejecting: there is no wrong answer worth
+// stopping a save for, only a range worth staying inside.
+static uint8_t pctField(const char* name, uint8_t fallback) {
+  if (!server.hasArg(name)) return fallback;
+  long v = server.arg(name).toInt();
+  if (v < BRI_MIN_PCT) v = BRI_MIN_PCT;
+  if (v > BRI_MAX_PCT) v = BRI_MAX_PCT;
+  return (uint8_t)v;
+}
+
 // ---------------------------------------------------------------------------
 // Bilingual page text
 // ---------------------------------------------------------------------------
@@ -166,11 +208,19 @@ static const __FlashStringHelper* L(const __FlashStringHelper* en,
 
 static void sendPage(const String& error = String()) {
   String h;
-  // ~4.7-5.0 KB before the bus fieldset, which adds ~1.5-2 KB. A power of two
-  // so the allocator can reuse the block rather than fragmenting a fresh one --
-  // this String is built inside loop(), interleaved with clockEnter's 10 KB
-  // contiguous sprite allocation, and that is the pairing that hurts.
-  h.reserve(8192);
+  // The page has outgrown 8 KB: measured at 10.1 KB before the brightness
+  // fieldset, which adds ~2 KB more. Sizing the reserve to fit matters more
+  // than it looks -- Arduino String drops an append silently when it cannot
+  // grow, so a page that outruns its buffer does not error, it just comes out
+  // missing whichever section was being written at the time.
+  //
+  // Still a power of two, for the original reason: the allocator can reuse the
+  // block rather than fragmenting a fresh one, and this String is built inside
+  // loop() interleaved with clockEnter's 10 KB contiguous sprite allocation,
+  // which is the pairing that hurts. Watch the three numbers logged at the
+  // bottom of this function -- page length rising while the largest free block
+  // falls is what going wrong looks like.
+  h.reserve(16384);
   // Before PAGE_HEAD's <style>: the title has words in it, and __zh has to be
   // set before /bus.js runs so the picker comes up in the same language.
   h += F("<!doctype html><html><head><meta charset=utf-8>"
@@ -320,6 +370,145 @@ static void sendPage(const String& error = String()) {
          F("如果紅色顯示為青色、綠色顯示為洋紅、藍色顯示為黃色，"
            "代表你的螢幕控制器與一般的極性相反，請選擇第二項。"
            "這只影響螢幕顯示，儲存後時鐘會重新啟動，可即時看到效果。"));
+  h += F("</div></fieldset>");
+
+  // --- Panel controller
+  //
+  // Same argument as Display colours, one step worse. Two different chips ship
+  // behind identical ESP32-2432S028R silkscreen, and the wrong one shows
+  // nothing at all -- so the person who needs this page cannot read the
+  // address of it off their screen. They can still find it: the setup AP is an
+  // open network called CYD-Setup-..., which a phone will list without any
+  // help from the panel. That is the whole reason this control is worth
+  // having here rather than being a build flag.
+  //
+  // Named by the chip, unlike the inversion control above, because there is no
+  // way to describe the symptom that distinguishes the two options -- both
+  // wrong states look like "nothing". So: what to try, and what it costs.
+  const uint16_t pan = (uint16_t) field("panel", String(g_settings.panel)).toInt();
+  h += F("<fieldset><legend>");
+  h += L(F("Panel controller"), F("螢幕控制器"));
+  h += F("</legend><div class=radio><label><input type=radio name=panel value=7789");
+  h += (pan == CYD_PANEL_ST7789) ? F(" checked>") : F(">");
+  h += L(F("ST7789"), F("ST7789"));
+  h += F("</label><label><input type=radio name=panel value=9341");
+  h += (pan == CYD_PANEL_ILI9341) ? F(" checked>") : F(">");
+  h += L(F("ILI9341"), F("ILI9341"));
+  h += F("</label></div><div class=hint>");
+  h += L(F("Only touch this if the screen is blank, white, or showing noise. "
+           "Boards sold under one part number carry either controller and "
+           "nothing on the outside says which, so the answer is to try the "
+           "other one &mdash; the clock restarts into it. If you are reading "
+           "this on a working clock, leave it alone. You can also switch "
+           "without this page: hold a finger on the screen from power-up, and "
+           "when the small blue LED starts blinking after four seconds, keep "
+           "holding for four more."),
+         F("除非畫面全黑、全白或滿是雜訊，否則請勿更改。"
+           "同一型號的板可能裝有任一種控制器，外觀無法分辨，"
+           "所以做法是試另一個 &mdash; 儲存後時鐘會重新啟動。"
+           "如果你正在正常運作的時鐘上看到這段文字，請保持原狀。"
+           "也可以不用這一頁：開機時按住螢幕，四秒後藍色 LED 開始閃動，"
+           "再按住四秒即可切換。"));
+  h += F("</div></fieldset>");
+
+  // --- Screen brightness
+  //
+  // Two things that look like one: a level, and a time of day that overrides
+  // it. They share a fieldset because that is how they are thought about --
+  // "how bright is my clock" -- not because they share an implementation.
+  //
+  // The live sensor readout below is the point of the whole section. Nothing
+  // has ever read GPIO34, so nobody knows what this photocell does in this
+  // room; naming the endpoints in the firmware would be a guess handed to
+  // somebody who cannot rebuild it. Reading them off the page and typing them
+  // back in is the same bargain the touch calibration makes.
+  const bool autoBri = field("brimode", String(g_settings.briMode)).toInt() == BRI_AUTO;
+  h += F("<fieldset><legend>");
+  h += L(F("Screen brightness"), F("螢幕亮度"));
+  h += F("</legend><div class=radio><label><input type=radio name=brimode value=0");
+  h += autoBri ? F(">") : F(" checked>");
+  h += L(F("Fixed"), F("固定"));
+  h += F("</label><label><input type=radio name=brimode value=1");
+  h += autoBri ? F(" checked>") : F(">");
+  h += L(F("Automatic &mdash; follow the light sensor"), F("自動 &mdash; 跟隨光線感應器"));
+  h += F("</label></div>");
+
+  h += F("<div class=srow><label class=schk>");
+  h += L(F("Bright / fixed level"), F("明亮時（或固定）亮度"));
+  h += F("</label><span class=sdw><input type=number name=briday min=");
+  h += String(BRI_MIN_PCT); h += F(" max="); h += String(BRI_MAX_PCT);
+  h += F(" value=\""); h += esc(field("briday", String(g_settings.briDay)));
+  h += F("\">%</span></div>");
+
+  h += F("<div class=srow><label class=schk>");
+  h += L(F("Dark level (automatic only)"), F("昏暗時亮度（只用於自動）"));
+  h += F("</label><span class=sdw><input type=number name=brinight min=");
+  h += String(BRI_MIN_PCT); h += F(" max="); h += String(BRI_MAX_PCT);
+  h += F(" value=\""); h += esc(field("brinight", String(g_settings.briNight)));
+  h += F("\">%</span></div>");
+
+  // The two endpoints, side by side with the live value they are measured from.
+  h += F("<div class=srow><label class=schk>");
+  h += L(F("Sensor reading when dark"), F("感應器讀數（暗）"));
+  h += F("</label><span class=sdw><input type=number name=ldrdark min=0 max=4095 value=\"");
+  h += esc(field("ldrdark", String(g_settings.ldrDark)));
+  h += F("\"></span></div>");
+
+  h += F("<div class=srow><label class=schk>");
+  h += L(F("Sensor reading when bright"), F("感應器讀數（亮）"));
+  h += F("</label><span class=sdw><input type=number name=ldrbright min=0 max=4095 value=\"");
+  h += esc(field("ldrbright", String(g_settings.ldrBright)));
+  h += F("\"></span></div>");
+
+  h += F("<div class=hint id=lnow>");
+  h += L(F("light sensor: reading&hellip;"), F("光線感應器：讀取中&hellip;"));
+  h += F("</div><div class=hint>");
+  h += L(F("Cover the sensor with your hand and note the number, then shine a "
+           "light at it and note that one &mdash; those are the two readings to "
+           "type above. They may run in either direction; that is expected. The "
+           "sensor is the small round component on the front of the board."),
+         F("用手遮住感應器，記下數字；再用燈照它，記下另一個數字 &mdash; "
+           "把這兩個讀數填在上面。數值可能是由大到小，這是正常的。"
+           "感應器是板面正面那顆小圓形零件。"));
+  h += F("</div>");
+
+  // Polls the same numbers the panel is acting on. 1.5 s is slow enough to cost
+  // the device nothing and fast enough to feel live while a hand moves over the
+  // sensor; one failed fetch stops it for good, so a device that has gone away
+  // does not leave a tab spinning.
+  //
+  // It does NOT use the page's T() helper. That is defined in PAGE_TAIL, which
+  // is emitted further down, and this script runs where it sits -- so T would
+  // not exist yet. window.__zh is set before PAGE_HEAD and is available here.
+  h += F("<script>(function(){var e=document.getElementById('lnow'),z=window.__zh,ok=1;"
+         "function u(){if(!ok)return;fetch('/light').then(function(r){return r.json()})"
+         ".then(function(d){e.textContent=(z?'\u5149\u7dda\u611f\u61c9\u5668\uff1a':'light sensor: ')+d.ldr+"
+         "(z?'\uff0c\u80cc\u5149\uff1a':'  /  backlight: ')+d.pct+'%'+"
+         "(d.dim?(z?'\uff08\u591c\u9593\u6642\u6bb5\uff09':'  (dim window)'):'');})"
+         ".catch(function(){ok=0});}u();setInterval(u,1500);})();</script>");
+
+  h += F("<div class=\"srow drow\"><label class=schk><input type=checkbox name=dimon");
+  h += (posted ? server.hasArg("dimon") : g_settings.dimOn) ? F(" checked>") : F(">");
+  h += L(F("Dim between"), F("在此時段調暗"));
+  h += F("</label><span class=sdw><input type=time name=dimstart value=\"");
+  h += esc(field("dimstart", hhmm(g_settings.dimStart)));
+  h += F("\"> &ndash; <input type=time name=dimend value=\"");
+  h += esc(field("dimend", hhmm(g_settings.dimEnd)));
+  h += F("\"> <input type=number name=bridim min=");
+  h += String(BRI_MIN_PCT); h += F(" max="); h += String(BRI_MAX_PCT);
+  h += F(" value=\""); h += esc(field("bridim", String(g_settings.briDim)));
+  h += F("\">%</span></div>");
+
+  h += F("<div class=hint>");
+  h += L(F("Inside this window the screen holds the level on the right and the "
+           "light sensor is ignored, so a lamp switched on at night cannot "
+           "brighten it. A window that runs past midnight is fine. Touching the "
+           "screen brings it back up for fifteen seconds. Needs the clock to "
+           "have the time, so it does nothing until the first NTP sync."),
+         F("在此時段內，螢幕會維持右方的亮度並忽略光線感應器，"
+           "所以夜裡開燈也不會令螢幕變亮。時段可以跨過午夜。"
+           "觸碰螢幕會回復正常亮度十五秒。此功能需要時鐘已對時，"
+           "首次 NTP 同步之前不會生效。"));
   h += F("</div></fieldset>");
 
   // --- Scenes
@@ -488,6 +677,16 @@ static void handleScan() {
   server.send(200, "application/json", j);
 }
 
+// The live sensor readout. Deliberately the SAME numbers the backlight is
+// acting on -- the smoothed reading, not a fresh sample -- because a value that
+// disagreed with what the panel was doing would be worse than none.
+static void handleLight() {
+  char j[96];
+  snprintf(j, sizeof(j), "{\"ldr\":%u,\"pct\":%u,\"dim\":%d}",
+           backlight_ldrRaw(), backlight_percent(), backlight_dimActive() ? 1 : 0);
+  server.send(200, "application/json", j);
+}
+
 static void handleSave() {
   String ssid = server.arg("ssid");     ssid.trim();
   String pass = server.arg("pass");
@@ -593,6 +792,33 @@ static void handleSave() {
   // that panel. Cheap to guard, unpleasant to hit.
   if (server.hasArg("invert"))
     g_settings.invert  = (server.arg("invert").toInt() != 0);
+  // Checked against the two known values rather than stored as posted. Every
+  // other field here fails visibly when it is wrong; this one fails by leaving
+  // the panel dark, which is a much longer walk back.
+  if (server.hasArg("panel")) {
+    const long p = server.arg("panel").toInt();
+    if (p == CYD_PANEL_ST7789 || p == CYD_PANEL_ILI9341)
+      g_settings.panel = (uint16_t) p;
+  }
+  g_settings.briMode  = (server.arg("brimode").toInt() == BRI_AUTO) ? BRI_AUTO : BRI_FIXED;
+  g_settings.briDay   = pctField("briday",   g_settings.briDay);
+  g_settings.briNight = pctField("brinight", g_settings.briNight);
+  g_settings.briDim   = pctField("bridim",   g_settings.briDim);
+  g_settings.dimOn    = server.hasArg("dimon");
+  uint16_t mins;
+  if (parseHhmm(server.arg("dimstart"), mins)) g_settings.dimStart = mins;
+  if (parseHhmm(server.arg("dimend"),   mins)) g_settings.dimEnd   = mins;
+  // Equal endpoints would divide by zero in the auto mapping, so the pair is
+  // taken only when it describes an actual range. Rejecting the save over it
+  // would be worse: the rest of the form is fine and the old pair still works.
+  if (server.hasArg("ldrdark") && server.hasArg("ldrbright")) {
+    const long d = server.arg("ldrdark").toInt();
+    const long b = server.arg("ldrbright").toInt();
+    if (d != b && d >= 0 && d <= 4095 && b >= 0 && b <= 4095) {
+      g_settings.ldrDark   = (uint16_t)d;
+      g_settings.ldrBright = (uint16_t)b;
+    }
+  }
   settings_save();
   saved = true;
 
@@ -675,6 +901,7 @@ static void startServer() {
   if (running) return;
   server.on("/",      HTTP_GET,  handleRoot);
   server.on("/scan",  HTTP_GET,  handleScan);
+  server.on("/light", HTTP_GET,  handleLight);
   server.on("/save",  HTTP_POST, handleSave);
   server.on("/bus.js",HTTP_GET,  handleBusJs);
   server.on("/label", HTTP_POST, handleLabel);

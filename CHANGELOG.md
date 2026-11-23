@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+## v2.4.0 — one build for both 2.8" panels, and a brightness control — 2026-11-23
+
+Boards sold as ESP32-2432S028R carry either an **ILI9341** or an **ST7789**
+behind identical glass, silkscreen and pin map, and the wrong driver shows
+nothing at all. Until now this firmware only drove the ILI9341. One `.bin` now
+drives both, and the owner picks which without rebuilding.
+
+Flashing `cyd-clock-weather-v2.4.0-4mb.bin` at `0x0` is a **factory reset** — it
+erases stored settings and touch calibration along with everything else. To
+update an existing device and keep them, upload the application only with
+`./tools/flash.sh app`. See `flash.md`.
+
+### Added
+
+- **Panel controller setting: ST7789 or ILI9341.** The build is compiled for
+  one controller (ST7789 by default — `CYD_BOARD_2432S028R_ST7789` in
+  `config/board.h`); if the stored setting names the other one, `panel.cpp`
+  re-initialises the panel with that controller's init sequence and fixes up the
+  rotation byte. The two drivers differ in nothing else TFT_eSPI uses at run
+  time. Full argument in `app/panel.h`.
+  - On the **settings page** and the **setup portal**. The setup AP is an open
+    network (`CYD-Setup-…`), so it can be found and joined with a blank screen.
+  - **Blind recovery with no WiFi:** hold a finger on the panel from power-up.
+    Release at about 1 s for the setup portal as before; keep holding — the blue
+    LED starts blinking at 4 s — and at 8 s the device switches to the other
+    controller and restarts. A never-configured device lights the blue LED for
+    a few seconds at boot to say "press now".
+  - The panel choice is saved on its own, outside the "provisioned" guard, so it
+    works on a brand-new device that has never saved anything.
+- **Screen brightness.** The backlight is PWM now instead of always full on.
+  - **Fixed** level, or **Automatic** from the light sensor (GPIO34), mapped
+    between a night and a day level. The settings page shows the live sensor
+    reading so the two endpoints can be measured in place.
+  - Optional **dim window** (e.g. 22:00–07:00) that holds a fixed low level
+    regardless of the sensor.
+  - Defaults reproduce the old behaviour — fixed, 100 %, no window — so an
+    upgraded device looks exactly as it did until somebody changes it.
+
+### Changed
+
+- `config/board.h` gains `CYD_BOARD_2432S028R_ST7789` (the new default) and
+  `CYD_PANEL_DRIVER`, which the app cross-checks against TFT_eSPI's
+  `User_Setup.h` at compile time.
+- New `config/User_Setup_2432S028R_ST7789.h.template` (40 MHz SPI). Use it for
+  the default build; `User_Setup_2432S028R.h.template` is the ILI9341 one.
+
 ## v2.2.1 — a display setting for the boards wired the other way — 2026-08-31
 
 Boards sold as ESP32-2432S028R do not all drive the panel with the same colour

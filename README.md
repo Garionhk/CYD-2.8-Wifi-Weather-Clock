@@ -23,8 +23,11 @@ stops, in Traditional Chinese, from the government's open data (KMB/Long Win,
 Citybus and green minibus). Switch it off if you are not in Hong Kong — every
 screen is optional.
 
-**Target board: ESP32-2432S028R** — 2.8" 240×320 ILI9341, resistive touch
-(XPT2046), micro-USB *and* USB-C. The earlier 2.4" ESP32-2432S024R is still
+**Target board: ESP32-2432S028R** — 2.8" 240×320, resistive touch
+(XPT2046), micro-USB *and* USB-C. **Both panel versions are supported by one
+firmware** — ST7789 (newer boards, the default) and ILI9341 (older boards) —
+switchable on the settings page, the setup portal, or by holding a finger on
+the screen for 8 s from power-up. The earlier 2.4" ESP32-2432S024R is still
 supported by the same code via `CYD_BOARD` in `config/board.h`.
 
 [CHANGELOG.md](CHANGELOG.md) is what shipped, [docs/decisions.md](docs/decisions.md)
@@ -39,7 +42,7 @@ turned out to do.
 **1. Install the display config** (once, and again after any TFT_eSPI update):
 
 ```bash
-cp config/User_Setup_2432S028R.h.template ~/Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
+cp config/User_Setup_2432S028R_ST7789.h.template ~/Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
 ```
 
 **2. Build and flash — there is nothing to edit first:**
@@ -493,7 +496,8 @@ PENIRQ is still read as a diagnostic; it just isn't trusted to gate reads.
 config/
   board.h                 THE pin map + board profile (2.8" and 2.4")
   pins.h                  deprecated alias for board.h
-  User_Setup_2432S028R.h.template   TFT_eSPI config for the 2.8"   <- current
+  User_Setup_2432S028R_ST7789.h.template   TFT_eSPI config for the 2.8" (ST7789 build, drives both panels)   <- current
+  User_Setup_2432S028R.h.template   TFT_eSPI config for the 2.8" (ILI9341-native build)
   User_Setup_2432S024R.h.template   TFT_eSPI config for the 2.4"
   User_Setup_2432S024R.h.backup     the exact library file that worked on the 2.4"
 tools/

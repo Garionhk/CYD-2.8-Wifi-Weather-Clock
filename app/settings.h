@@ -32,6 +32,35 @@ static const uint8_t LANG_EN = 0;          // English
 static const uint8_t LANG_ZH = 1;          // Traditional Chinese
 
 // ---------------------------------------------------------------------------
+// Screen brightness
+// ---------------------------------------------------------------------------
+// Backlight level, either flat or driven by the light sensor on GPIO34, plus an
+// optional window of the day that forces it down regardless. Until now the
+// backlight was full on from boot to power cut -- fine on a desk, unpleasant on
+// a bedroom wall. plan.md listed auto-dimming and the LDR among the v1
+// non-goals; this is that scope taken up.
+//
+// The two sensor endpoints are stored as raw ADC counts rather than anything
+// friendlier because there is no honest way to name them in advance: the
+// reading depends on the individual photocell, the room, and which way round
+// the divider was populated. They are measured in place, from the live readout
+// on the settings page, which is the same argument that keeps the touch
+// calibration out of the firmware (see touch.h).
+//
+// The defaults reproduce exactly what the firmware did before the feature
+// existed -- fixed, 100%, no window. An upgrade has none of these keys stored,
+// so a device that was working stays working and nothing dims until somebody
+// asks it to. Same rule as the invert setting in v2.2.1.
+static const uint8_t BRI_FIXED = 0;        // one level, all day
+static const uint8_t BRI_AUTO  = 1;        // follow the light sensor
+
+// A floor rather than 0: a panel with the backlight fully off is
+// indistinguishable from a broken one, and unlike a dim screen it gives the
+// owner nothing to work with.
+static const uint8_t BRI_MIN_PCT = 5;
+static const uint8_t BRI_MAX_PCT = 100;
+
+// ---------------------------------------------------------------------------
 // Panel colour inversion
 // ---------------------------------------------------------------------------
 // Whether the controller is told to invert every colour it displays. It has to
@@ -52,6 +81,23 @@ static const uint8_t LANG_ZH = 1;          // Traditional Chinese
 // Applied once, straight after tft.init(), because inversion is a mode the
 // panel holds. Sprites inherit it for free: it is the controller inverting on
 // the way out, not anything the drawing code does.
+
+// ---------------------------------------------------------------------------
+// Panel controller
+// ---------------------------------------------------------------------------
+// Which chip is behind the glass: CYD_PANEL_ST7789 or CYD_PANEL_ILI9341, the
+// same vocabulary board.h and the compile-time check use. Boards sold as
+// ESP32-2432S028R carry either one, and the wrong driver shows nothing at all
+// rather than reporting anything -- so it is the same argument as inversion
+// above, one step worse, because a blank panel cannot even tell you the
+// address of the page that fixes it. panel.h has the full account of how one
+// build drives both.
+//
+// It is stored and read OUTSIDE the provisioned guard in settings_begin(),
+// unlike every other field here. That is deliberate: this is a fact about the
+// hardware rather than a preference, and the device that needs it most is a
+// brand-new one that has never saved anything. Making it wait for the first
+// save would strand exactly the person it exists for.
 
 // ---------------------------------------------------------------------------
 // Hong Kong bus / minibus stops (bus scene)
@@ -154,6 +200,22 @@ struct Settings {
   uint8_t units       = UNITS_METRIC;
   uint8_t lang        = LANG_EN;
   bool    invert      = CYD_TFT_INVERT;   // panel colour inversion
+  uint16_t panel      = CYD_PANEL_DRIVER; // which controller is behind the glass
+  // Brightness. See the block above for why the defaults are the old behaviour.
+  uint8_t  briMode    = BRI_FIXED;
+  uint8_t  briDay     = 100;           // flat level, and the bright end of auto
+  uint8_t  briNight   = 20;            // the dark end of auto
+  uint8_t  briDim     = 10;            // held inside the window
+  bool     dimOn      = false;
+  uint16_t dimStart   = 22 * 60;       // minutes since midnight
+  uint16_t dimEnd     =  7 * 60;
+  // Endpoints for the auto mapping, in raw ADC counts. These two are guesses
+  // until measured -- board.h says brighter reads lower, but nothing has ever
+  // read this pin, so the numbers are a starting point and the live readout on
+  // the settings page is how they get replaced with real ones.
+  uint16_t ldrDark    = 3000;
+  uint16_t ldrBright  = 500;
+
   bool    provisioned = false;         // false until the user has saved once
   BusStop buses[BUS_SLOTS];            // all unset by default -- see valid()
 
@@ -170,6 +232,12 @@ void settings_begin();
 
 // Persist g_settings and mark the device provisioned.
 bool settings_save();
+
+// Persist Settings::panel ALONE, without touching anything else and without
+// marking the device provisioned. The boot gesture needs this: it fires on
+// devices that have never been configured, and a full settings_save() there
+// would write a set of defaults nobody chose and declare them the user's.
+bool settings_savePanel();
 
 // Wipe stored settings -- next boot comes up in the setup portal.
 void settings_clear();
