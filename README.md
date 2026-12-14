@@ -55,6 +55,9 @@ cp config/User_Setup_2432S028R_ST7789.h.template ~/Documents/Arduino/libraries/T
 ./tools/flash.sh app
 ```
 
+> **On Windows?** Run `tools\build.bat` instead — see
+> [docs/build-windows.md](docs/build-windows.md) for setup, building and flashing on a PC.
+
 **3. Configure the device from your phone.** First boot runs the touch
 calibration wizard, then shows a setup screen:
 
@@ -503,6 +506,7 @@ config/
 tools/
   sync_shared.sh          push board.h into every sketch folder
   build_all.sh            compile every sketch in one command
+  build.bat               Windows: compile the app, name the .bin into release\ (docs/build-windows.md)
   flash.sh                compile + upload + serial monitor for one sketch
   gen_zh_labels.py        regenerate app/zh_labels.* from a system CJK font
   gen_vlw.py              regenerate app/ui_fonts.* -- antialiased Latin subsets

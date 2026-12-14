@@ -14,6 +14,9 @@ suits every panel.
 
 ## 1. Prerequisites (you, the builder)
 
+> Building on Windows? [docs/build-windows.md](docs/build-windows.md) covers the
+> same steps for a PC, using `tools\build.bat`.
+
 [arduino-cli](https://arduino.github.io/arduino-cli/) plus the ESP32 core and
 three libraries:
 
