@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Windows build script.** `tools\build.bat` compiles the app on a PC and writes
+  `release\cyd-clock-weather-vX.Y.Z-4mb.bin` with its SHA-256, finding
+  arduino-cli on `PATH`, inside Arduino IDE 2.x, or in a git-ignored
+  `tools\arduino-cli\`. Setup and flashing on Windows:
+  [docs/build-windows.md](docs/build-windows.md). Firmware unchanged.
+
 ## v2.4.0 — one build for both 2.8" panels, and a brightness control — 2026-11-23
 
 Boards sold as ESP32-2432S028R carry either an **ILI9341** or an **ST7789**
