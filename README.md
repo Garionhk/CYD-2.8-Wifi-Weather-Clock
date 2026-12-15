@@ -57,6 +57,9 @@ cp config/User_Setup_2432S028R_ST7789.h.template ~/Documents/Arduino/libraries/T
 
 > **On Windows?** Run `tools\build.bat` instead — see
 > [docs/build-windows.md](docs/build-windows.md) for setup, building and flashing on a PC.
+> To keep the whole toolchain inside the repo folder (nothing installed system-wide),
+> run `tools\setup-local.bat` once first — see
+> [docs/build-windows-local.md](docs/build-windows-local.md).
 
 **3. Configure the device from your phone.** First boot runs the touch
 calibration wizard, then shows a setup screen:
@@ -507,6 +510,8 @@ tools/
   sync_shared.sh          push board.h into every sketch folder
   build_all.sh            compile every sketch in one command
   build.bat               Windows: compile the app, name the .bin into release\ (docs/build-windows.md)
+  setup-local.bat         Windows: one-time self-contained toolchain in Arduino\ (docs/build-windows-local.md)
+  arduino-local.bat       Windows: run the repo-local arduino-cli in Arduino\
   flash.sh                compile + upload + serial monitor for one sketch
   gen_zh_labels.py        regenerate app/zh_labels.* from a system CJK font
   gen_vlw.py              regenerate app/ui_fonts.* -- antialiased Latin subsets
