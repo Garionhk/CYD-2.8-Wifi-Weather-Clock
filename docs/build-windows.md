@@ -5,6 +5,11 @@ the app and drops a ready-to-flash, named `.bin` into `release\`. Everything in
 [flash.md](../flash.md) still applies; this page covers only what is different
 on a PC.
 
+> **Prefer to keep everything inside the repo?** Run `tools\setup-local.bat`
+> instead of §1 below: it installs arduino-cli, the ESP32 core and the
+> libraries into `Arduino\` in this repo, nothing system-wide. See
+> [build-windows-local.md](build-windows-local.md).
+
 ## 1. One-time setup
 
 ### Get arduino-cli
@@ -18,6 +23,7 @@ Any **one** of these works — `build.bat` finds it on its own:
 | Portable copy | Download the Windows zip from the [arduino-cli releases](https://github.com/arduino/arduino-cli/releases) and put `arduino-cli.exe` in `tools\arduino-cli\` inside this repo. That folder is git-ignored. |
 
 `build.bat` looks in this order: the `CLI_PATH` environment variable →
+`Arduino\arduino-cli.exe` (the [local setup](build-windows-local.md)) →
 `tools\arduino-cli\arduino-cli.exe` → anything on `PATH` → the copy inside
 Arduino IDE 2.x (`%LOCALAPPDATA%\Programs\Arduino IDE\…` or
 `%ProgramFiles%\Arduino IDE\…`) → the winget link folder.

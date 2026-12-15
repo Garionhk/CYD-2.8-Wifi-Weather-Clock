@@ -27,6 +27,9 @@ build/
 # Locally installed toolchain (tools/build.bat looks here first)
 # ---------------------------------------------------------------------------
 tools/arduino-cli/
+# Self-contained toolchain from tools/setup-local.bat (arduino-cli, ESP32 core,
+# libraries, cache -- several GB). See docs/build-windows-local.md.
+/Arduino/
 
 # ---------------------------------------------------------------------------
 # Python bytecode from the tools/ generators

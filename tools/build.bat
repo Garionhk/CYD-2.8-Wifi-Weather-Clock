@@ -20,10 +20,23 @@ REM app slot. huge_app gives it 3 MB. (See tools/build_all.sh for the long note.
 if not defined FQBN set "FQBN=esp32:esp32:esp32:PartitionScheme=huge_app"
 
 REM --- locate arduino-cli ---------------------------------------------------
-REM Order: CLI_PATH override -> project-local tools\arduino-cli -> PATH ->
-REM Arduino IDE 2.x (user/system) -> Arduino IDE 1.x bundled -> winget shims.
+REM Order: CLI_PATH override -> self-contained Arduino\ (setup-local.bat) ->
+REM project-local tools\arduino-cli -> PATH -> Arduino IDE 2.x (user/system)
+REM -> Arduino IDE 1.x bundled -> winget shims.
 set "CLI=%CLI_PATH%"
 if defined CLI if exist "%CLI%" goto :have_cli
+
+REM Self-contained toolchain: cores, libraries and cache all under Arduino\
+REM (docs/build-windows-local.md). The env vars keep it away from the global
+REM %LOCALAPPDATA%\Arduino15 and Documents\Arduino folders.
+if exist "%ROOT%\Arduino\arduino-cli.exe" (
+    set "CLI=%ROOT%\Arduino\arduino-cli.exe"
+    set "ARDUINO_DIRECTORIES_DATA=%ROOT%\Arduino\data"
+    set "ARDUINO_DIRECTORIES_DOWNLOADS=%ROOT%\Arduino\downloads"
+    set "ARDUINO_DIRECTORIES_USER=%ROOT%\Arduino\user"
+    set "ARDUINO_BUILD_CACHE_PATH=%ROOT%\Arduino\cache"
+    goto :have_cli
+)
 
 if exist "%~dp0arduino-cli\arduino-cli.exe" (
     set "CLI=%~dp0arduino-cli\arduino-cli.exe"
@@ -45,7 +58,9 @@ for %%P in (
     goto :have_cli
 )
 
-echo arduino-cli not found. Install it with one of:
+echo arduino-cli not found.
+echo Easiest: run tools\setup-local.bat -- it installs everything into Arduino\
+echo inside this repo (see docs\build-windows-local.md). Or install it with one of:
 echo   winget install --id ArduinoSA.CLI --exact
 echo   ...or install Arduino IDE 2.x, which bundles it.
 echo Then set up the toolchain once:
